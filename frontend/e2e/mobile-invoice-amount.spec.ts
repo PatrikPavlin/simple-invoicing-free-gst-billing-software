@@ -48,7 +48,7 @@ for (const [width, height, theme, qty, price, amount, small] of [
     const line = page.locator('.composer-line').first();
     await line.locator('[id^="invoice-quantity-"]').fill(qty);
     await line.locator('[id^="invoice-price-"]').fill(price);
-    const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+    const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
     const value = line.locator('.line-item__amount strong');
     await expect(value).toHaveText(amount);
     await expect(line.locator('.line-item__gst')).toHaveText('GST 5%');
@@ -82,9 +82,9 @@ test('desktop preserves the original separate Remove column', async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   await loadComposer(page, 'light');
   const line = page.locator('.composer-line').first();
-  const remove = line.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = line.getByRole('button', { name: 'Clear line item 1', exact: true });
   await expect(line.locator('.line-item__remove-phone')).toBeHidden();
-  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Remove line item 1' })).toBeVisible();
+  await expect(line.locator('.line-item__footer').getByRole('button', { name: 'Clear line item 1' })).toBeVisible();
   expect((await remove.boundingBox())!.x).toBeGreaterThan((await line.locator('.line-item__amount').boundingBox())!.x);
 });
 
@@ -100,6 +100,62 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  test(`clears the only invoice line at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await loadComposer(page, 'light');
+    const line = page.locator('.composer-line');
+    const item = page.getByRole('combobox', { name: 'Item 1', exact: true });
+    const clear = line.getByRole('button', { name: 'Clear line item 1', exact: true });
+    await expect(clear).toBeDisabled();
+
+    await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
+    await line.locator('[id^="invoice-quantity-"]').fill('3');
+    await line.getByRole('button', { name: 'Discount or note, line 1' }).click();
+    await line.locator('[id^="item-disc-value-"]').fill('10');
+    await clear.click();
+    await expect(line).toHaveCount(1);
+    await expect(item).toBeFocused();
+    await expect(item).toHaveValue('');
+    await expect(line.locator('[id^="invoice-quantity-"]')).toHaveValue('1');
+    await expect(line.locator('[id^="invoice-price-"]')).toHaveValue('');
+    await expect(line.locator('[id^="item-disc-value-"]')).toHaveValue('');
+    await expect(clear).toBeDisabled();
+
+    // The message about a typed name goes with the line.
+    await item.fill('Not on the list');
+    await line.locator('[id^="invoice-quantity-"]').focus();
+    const notice = line.getByText("isn't saved as an item yet");
+    await expect(notice).toBeVisible();
+    await clear.click();
+    await expect(item).toHaveValue('');
+    await expect(notice).toHaveCount(0);
+  });
+}
+
+test('the ledger invoice modal clears its only line', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loadComposer(page, 'light', '/ledgers/1');
+  await page.getByRole('button', { name: 'More ledger actions' }).click();
+  await page.getByRole('menuitem', { name: 'Create Invoice', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Create invoice', exact: true });
+  const item = modal.getByRole('combobox', { name: 'Line 1', exact: true });
+  const clear = modal.getByRole('button', { name: 'Clear line item 1', exact: true });
+  await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
+  await expect(clear).toHaveText('Clear');
+  await clear.click();
+  await expect(item).toBeFocused();
+  await expect(item).toHaveValue('');
+  await expect(clear).toBeDisabled();
+  await item.fill('Not on the list');
+  await expect(clear).toBeEnabled();
+
+  await modal.getByRole('button', { name: 'Add line item', exact: true }).click();
+  await modal.getByRole('button', { name: 'Remove line item 1', exact: true }).click();
+  await expect(modal.locator('.line-item')).toHaveCount(1);
+  await expect(clear).toBeDisabled();
+});
+
 test('the ledger invoice modal also keeps the amount apart from Remove at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await loadComposer(page, 'light', '/ledgers/1');
@@ -110,7 +166,7 @@ test('the ledger invoice modal also keeps the amount apart from Remove at 320px'
   await selectComboboxOption(page, (await item.getAttribute('id'))!, product.name);
   await modal.locator('[id^="modal-inv-qty-"]').first().fill('1000');
   await modal.locator('[id^="modal-inv-price-"]').first().fill('99999');
-  const remove = modal.getByRole('button', { name: 'Remove line item 1', exact: true });
+  const remove = modal.getByRole('button', { name: 'Clear line item 1', exact: true });
   const value = modal.locator('.line-item__price-value');
   await expect(value).toHaveText('₹10,49,98,950.00');
   const [itemBox, removeBox, totalBox] = await Promise.all([item.boundingBox(), remove.boundingBox(), value.boundingBox()]);

@@ -18,6 +18,7 @@ import { formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../uti
 import { formatInvoiceTaxBreakdown, isInterstateSupply } from '../utils/invoiceTax';
 import { LAST_BILL_PLACE_OF_SUPPLY_HINT, isInterstatePlaceOfSupply, lastPlaceOfSupplyLookups, looksUpLastPlaceOfSupply, resolvePlaceOfSupply, showsLastBillHint, type PlaceOfSupplyChoice } from '../utils/gstStates';
 import PlaceOfSupplyField from './PlaceOfSupplyField';
+import { lineRemoval } from '../utils/clearLine';
 import { invoiceDraftSnapshot, shouldRetakePristine } from '../utils/invoiceDraft';
 import ProductCombobox from './ProductCombobox';
 import LedgerCombobox from './LedgerCombobox';
@@ -96,6 +97,14 @@ export default function CreateInvoiceModal({
   }, [placeOfSupplyChoice]);
   const [items, setItems] = useState<ModalInvoiceFormItem[]>([createItem(1)]);
   const [nextItemId, setNextItemId] = useState(2);
+  /* The text typed in each line's item box, by line id. */
+  const [typedNames, setTypedNames] = useState<Record<number, string>>({});
+  const [focusLineId, setFocusLineId] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusLineId === null) return;
+    document.getElementById(`modal-inv-product-${focusLineId}`)?.focus();
+    setFocusLineId(null);
+  }, [focusLineId]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [stockShortage, setStockShortage] = useState<StockShortage | null>(null);
@@ -232,6 +241,13 @@ export default function CreateInvoiceModal({
 
   function removeItem(id: number) {
     setItems((c) => (c.length === 1 ? c : c.filter((i) => i.id !== id)));
+  }
+
+  /** The only line starts over (#1934), with the cursor in its item box. */
+  function clearOnlyLine(id: number) {
+    setItems((c) => (c.length === 1 && c[0].id === id ? [createItem(nextItemId)] : c));
+    setNextItemId((c) => c + 1);
+    setFocusLineId(nextItemId);
   }
 
   function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
@@ -578,6 +594,9 @@ export default function CreateInvoiceModal({
                     interstateSupply: composerInterstateSupply,
                   });
 
+                  const removal = lineRemoval(item, index, items.length, typedNames[item.id]);
+                  const removeOrClear = () => (removal.kind === 'clear' ? clearOnlyLine(item.id) : removeItem(item.id));
+
                   return (
                     <div key={item.id} className="line-item modal-invoice-line">
                       <div className="field modal-invoice-line__product">
@@ -588,12 +607,13 @@ export default function CreateInvoiceModal({
                           value={item.productId}
                           onChange={(_productId, newProduct, how) => pickItem(item.id, newProduct, how)}
                           onUnpick={(previous) => unpickItem(item.id, previous)}
+                          onQueryChange={(text) => setTypedNames((current) => ({ ...current, [item.id]: text }))}
                           required
                         />
                       </div>
 
                       <div className="line-item__remove-phone">
-                        <button type="button" className="button button--danger button--icon" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>
+                        <button type="button" className="button button--danger button--icon" onClick={removeOrClear} disabled={removal.disabled} title={removal.label} aria-label={removal.label}>
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
@@ -642,7 +662,7 @@ export default function CreateInvoiceModal({
                           })}
                         </div>
                       </div>
-                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={() => removeItem(item.id)} title={`Remove line item ${index + 1}`} aria-label={`Remove line item ${index + 1}`}>Remove</button>
+                      <button type="button" className="button button--danger modal-invoice-line__remove-wide" onClick={removeOrClear} disabled={removal.disabled} title={removal.label} aria-label={removal.label}>{removal.kind === 'clear' ? 'Clear' : 'Remove'}</button>
                       <LineFieldErrors
                         errors={fieldErrors.errors}
                         fields={[
